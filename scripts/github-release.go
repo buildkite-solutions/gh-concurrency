@@ -58,6 +58,7 @@ func main() {
 
 type releaseOptions struct {
 	checkAuth bool
+	tagCommit string
 }
 
 func parseReleaseOptions(args []string) (releaseOptions, error) {
@@ -65,6 +66,7 @@ func parseReleaseOptions(args []string) (releaseOptions, error) {
 	flags := flag.NewFlagSet("github-release", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	flags.BoolVar(&opts.checkAuth, "check-auth", false, "validate GitHub App auth and exit")
+	flags.StringVar(&opts.tagCommit, "create-tag", "", "create the release tag at this commit and exit")
 	if err := flags.Parse(args); err != nil {
 		return opts, err
 	}
@@ -103,6 +105,13 @@ func run(args []string) error {
 	}
 
 	client.token = token
+	if opts.tagCommit != "" {
+		// Create only: a conflicting tag must never be moved to another commit.
+		return client.request(http.MethodPost, "/repos/"+repo+"/git/refs", map[string]string{
+			"ref": "refs/tags/" + version,
+			"sha": opts.tagCommit,
+		}, nil)
+	}
 
 	rel, err := client.releaseByTag(repo, version)
 	if err != nil {

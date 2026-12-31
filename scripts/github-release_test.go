@@ -5,6 +5,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/json"
 	"encoding/pem"
 	"io"
 	"net/http"
@@ -37,6 +38,35 @@ func TestSplitRepo(t *testing.T) {
 	}
 	if _, _, err := splitRepo("nope"); err == nil {
 		t.Fatal("splitRepo(nope) succeeded, want error")
+	}
+}
+
+func TestCreateTagAtApprovedCommit(t *testing.T) {
+	setGitHubAppEnv(t)
+	t.Setenv("VERSION", "v1.2.3")
+	const commit = "1234567890abcdef1234567890abcdef12345678"
+	var ref struct{ Ref, SHA string }
+	withFakeGitHubHTTPClient(t, func(r *http.Request) (int, string) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /repos/buildkite-solutions/gh-concurrency/installation":
+			return http.StatusOK, `{"id":123}`
+		case "POST /app/installations/123/access_tokens":
+			return http.StatusCreated, `{"token":"installation-token"}`
+		case "POST /repos/buildkite-solutions/gh-concurrency/git/refs":
+			if err := json.NewDecoder(r.Body).Decode(&ref); err != nil {
+				t.Fatal(err)
+			}
+			return http.StatusCreated, `{}`
+		default:
+			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+			return http.StatusNotFound, `{}`
+		}
+	})
+	if err := run([]string{"--create-tag", commit}); err != nil {
+		t.Fatal(err)
+	}
+	if ref.Ref != "refs/tags/v1.2.3" || ref.SHA != commit {
+		t.Fatalf("unexpected tag: %+v", ref)
 	}
 }
 
