@@ -644,15 +644,23 @@ gh extension install buildkite-solutions/gh-concurrency
 
 ### Release
 
-Releases are handled by Buildkite, not GitHub Actions.
+Maintainers start a release in Buildkite. The pipeline is managed outside
+this repository. Pull requests, pushes and tags do not start releases.
 
-1. Configure the Buildkite pipeline command as:
+1. Choose **New Build**, branch `main`, commit `HEAD`. Use the version alone
+   as the build message, for example `v1.2.3`. Do not push a tag or set any
+   environment variables.
+2. Review the version and resolved commit in the build annotation before
+   approving. If `main` changes before checkout, start a new build.
+3. After approval, Buildkite runs tests, validates the Docker build, builds
+   five extension binaries and checksums, and creates the tag at the reviewed
+   commit. It publishes the Linux amd64 and arm64 image to GHCR and uploads
+   the assets to the GitHub Release. A retry can reuse a tag at the same
+   commit, but cannot move it.
 
-   ```bash
-   buildkite-agent pipeline upload
-   ```
+### Release credentials
 
-2. Create a GitHub App for release publishing:
+1. Create a GitHub App for release publishing:
 
    Create the app from the organization, not from your personal settings and
    not from the repository settings:
@@ -676,7 +684,7 @@ Releases are handled by Buildkite, not GitHub Actions.
    If you do not see organization Developer settings, you need an organization
    owner or GitHub App manager to create the app.
 
-3. Install the app only on this repository:
+2. Install the app only on this repository:
 
    - On the app settings page, click Install App in the left sidebar.
    - Click Install next to `buildkite-solutions`.
@@ -684,7 +692,7 @@ Releases are handled by Buildkite, not GitHub Actions.
    - Select `gh-concurrency`.
    - Click Install.
 
-4. Create the app secret values:
+3. Create the app secret values:
 
    - On the app settings page, copy the Client ID.
    - Under Private keys, click Generate a private key. GitHub downloads a `.pem`
@@ -695,10 +703,7 @@ Releases are handled by Buildkite, not GitHub Actions.
      openssl base64 -A -in path/to/github-app-private-key.pem
      ```
 
-5. Add Buildkite secrets:
-
-   In Buildkite, add secrets for the pipeline's agent cluster. The release step
-   expects:
+4. Update the existing Buildkite secret values without changing access policies:
 
    - `GITHUB_APP_CLIENT_ID`: the GitHub App Client ID.
    - `GITHUB_APP_PRIVATE_KEY_B64`: the one-line base64 value from the private
@@ -707,58 +712,8 @@ Releases are handled by Buildkite, not GitHub Actions.
    Create a narrowly scoped classic PAT for GHCR package publishing and store:
 
    - `GHCR_USERNAME`: the GitHub username that owns the PAT.
-   - `GHCR_TOKEN`: a classic PAT with `write:packages` for GHCR publishing
-     (`read:packages` is also commonly granted; add `repo` only if publishing a
-     private package requires it).
-
-6. Push a semver tag:
-
-   ```bash
-   git tag v1.0.0
-   git push origin v1.0.0
-   ```
-
-7. Trigger the Buildkite build manually:
-
-   Keep the Buildkite pipeline's branch filter as `main pb/*`. For a manual
-   release build, use `main` as the branch so the branch filter passes, and use
-   the pushed tag as the commit/ref to check out.
-
-   In the Buildkite UI, click New Build and set:
-
-   - Branch: `main`
-   - Commit: `v1.0.0`
-   - Message: `Release v1.0.0`
-   - Environment variable: `RELEASE_TAG=v1.0.0`
-
-   Or with the Buildkite CLI:
-
-   ```bash
-   bk build create \
-     --pipeline buildkite-solutions/gh-concurrency \
-     --branch main \
-     --commit v1.0.0 \
-     --message "Release v1.0.0" \
-     --env RELEASE_TAG=v1.0.0
-   ```
-
-   Do not set the Buildkite branch to `v1.0.0` unless you also add `v*` to the
-   pipeline branch filter. This release path intentionally keeps the branch as
-   `main` and uses `RELEASE_TAG` as the manual release gate.
-
-   Do not set `BUILDKITE_GIT_FETCH_FLAGS` in `.buildkite/pipeline.yml` to force
-   tag fetching. `BUILDKITE_*` variables are protected runtime variables, so
-   Buildkite will ignore pipeline-level overrides. For manual releases, use the
-   pushed tag as the Buildkite build commit/ref as shown above.
-
-On `v*` tags, Buildkite installs Go 1.25.3 with the `setup-go` plugin, runs
-tests, validates the GitHub App release credentials, builds precompiled gh
-extension binaries, mints a one-hour GitHub App installation token scoped to
-`buildkite-solutions/gh-concurrency` with `contents: write`, uploads the GitHub
-Release assets, and publishes a multi-arch image to GHCR with `GHCR_TOKEN`. For
-manually triggered builds, `RELEASE_TAG` can be used instead of Buildkite's
-native `build.tag` value. The pipeline uses a hosted agent cache volume at
-`.buildkite/cache-volume` to keep toolchain and Go caches warm between builds.
+   - `GHCR_TOKEN`: an expiring [classic PAT with `write:packages`](https://github.com/settings/tokens/new?scopes=write:packages).
+     Leave `repo` and `delete:packages` unchecked.
 
 ## License
 
